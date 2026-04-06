@@ -15,11 +15,37 @@ app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use('/public_outfits', express.static('./public_outfits'));
 
-// Google Cloud Auth Setup
-const auth = new GoogleAuth({
-  keyFile: '../google-credentials.json', // Kullanıcının ekleyeceği JSON dosyası (proje ana dizininde)
-  scopes: ['https://www.googleapis.com/auth/cloud-platform'],
-});
+let auth;
+let PROJECT_ID = '';
+
+// Kredileri Ortam Değişkeninden VEYA dosyadan okuma stratejisi (Render + GitHub için en güvenlisi)
+try {
+  let credsParsed = null;
+  
+  if (process.env.GOOGLE_CREDENTIALS) {
+    credsParsed = JSON.parse(process.env.GOOGLE_CREDENTIALS);
+  } else if (fs.existsSync('../google-credentials.json')) {
+    credsParsed = JSON.parse(fs.readFileSync('../google-credentials.json', 'utf8'));
+  } else if (fs.existsSync('./google-credentials.json')) {
+    credsParsed = JSON.parse(fs.readFileSync('./google-credentials.json', 'utf8'));
+  }
+
+  if (credsParsed) {
+    PROJECT_ID = credsParsed.project_id;
+    auth = new GoogleAuth({
+      credentials: {
+        client_email: credsParsed.client_email,
+        private_key: credsParsed.private_key,
+      },
+      projectId: credsParsed.project_id,
+      scopes: ['https://www.googleapis.com/auth/cloud-platform']
+    });
+  } else {
+    console.warn("DIKKAT: Google Credentials bulunamadı! Lütfen Render'a GOOGLE_CREDENTIALS ekleyin.");
+  }
+} catch (e) {
+  console.error("Google bilgileri okunurken hata oluştu:", e);
+}
 
 const LOCATION = 'us-central1';
 
@@ -27,12 +53,9 @@ app.post('/api/tryon', async (req, res) => {
   try {
     const { avatarBase64, garmentBase64, category } = req.body;
     
-    if (!fs.existsSync('../google-credentials.json')) {
-      return res.status(400).json({ error: "Lütfen google-credentials.json dosyasını proje ana dizinine ekleyin." });
+    if (!auth) {
+      return res.status(400).json({ error: "Google API Credential ayarları bulunamadı. Lütfen GOOGLE_CREDENTIALS ortam değişkenini kontrol edin." });
     }
-
-    const creds = JSON.parse(fs.readFileSync('../google-credentials.json', 'utf8'));
-    const PROJECT_ID = creds.project_id;
 
     const client = await auth.getClient();
     const tokenResponse = await client.getAccessToken();
